@@ -1,0 +1,236 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  MEMBER
+}
+
+enum Plan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+model Organization {
+  id                   String   @id @default(uuid())
+  name                 String
+  plan                 Plan     @default(FREE)
+  stripeCustomerId     String?  @unique
+  stripeSubscriptionId String?  @unique
+  industry             String?
+  primaryMetric        String?
+  onboardingComplete   Boolean  @default(false)
+  aiQueriesThisMonth   Int      @default(0)
+  aiQueriesResetAt     DateTime @default(now())
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  users        User[]
+  dataFiles    DataFile[]
+  dashboards   Dashboard[]
+  invitations  Invitation[]
+  notifications Notification[]
+  metricAlerts MetricAlert[]
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  isVerified   Boolean  @default(false)
+  role         UserRole @default(ADMIN)
+  orgId        String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  organization      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  uploadedFiles     DataFile[]
+  createdDashboards Dashboard[]
+  refreshTokens     RefreshToken[]
+  notifications     Notification[]
+  metricAlerts      MetricAlert[]
+
+  @@index([orgId])
+  @@index([email])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(uuid())
+  email     String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([token])
+  @@index([email])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  email     String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([token])
+  @@index([email])
+}
+
+model DataFile {
+  id           String   @id @default(uuid())
+  name         String
+  originalName String
+  filePath     String
+  mimeType     String
+  fileSize     Int
+  rowCount     Int      @default(0)
+  columnCount  Int      @default(0)
+  columns      Json?
+  uploadedById String
+  orgId        String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id])
+  dashboards   Dashboard[]
+  cachedInsights CachedInsight[]
+
+  @@index([orgId])
+  @@index([uploadedById])
+}
+
+model Dashboard {
+  id          String   @id @default(uuid())
+  name        String
+  fileId      String
+  orgId       String
+  createdById String
+  isShared    Boolean  @default(false)
+  shareToken  String?  @unique
+  shareExpiry DateTime?
+  config      Json     @default("{}")
+  lastViewedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  organization Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  dataFile     DataFile      @relation(fields: [fileId], references: [id])
+  createdBy    User          @relation(fields: [createdById], references: [id])
+  savedInsights SavedInsight[]
+  chatMessages ChatMessage[]
+
+  @@index([orgId])
+  @@index([fileId])
+  @@index([shareToken])
+}
+
+model SavedInsight {
+  id          String   @id @default(uuid())
+  dashboardId String
+  title       String
+  description String
+  type        String   // positive | warning | neutral
+  metric      String?
+  createdAt   DateTime @default(now())
+
+  dashboard Dashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+
+  @@index([dashboardId])
+}
+
+model CachedInsight {
+  id        String   @id @default(uuid())
+  fileId    String   @unique
+  insights  Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  dataFile DataFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+}
+
+model ChatMessage {
+  id          String   @id @default(uuid())
+  dashboardId String
+  role        String   // user | assistant
+  content     String
+  createdAt   DateTime @default(now())
+
+  dashboard Dashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+
+  @@index([dashboardId])
+}
+
+model Invitation {
+  id        String   @id @default(uuid())
+  email     String
+  orgId     String
+  token     String   @unique
+  role      UserRole @default(MEMBER)
+  expiresAt DateTime
+  accepted  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([token])
+  @@index([email])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  orgId     String
+  type      String
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([orgId])
+}
+
+model MetricAlert {
+  id          String   @id @default(uuid())
+  userId      String
+  orgId       String
+  metric      String
+  operator    String   // lt | gt | eq
+  threshold   Float
+  isActive    Boolean  @default(true)
+  lastTriggeredAt DateTime?
+  createdAt   DateTime @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([orgId])
+}
